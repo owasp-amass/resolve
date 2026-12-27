@@ -131,17 +131,16 @@ func (r *authoritative) All() []types.Nameserver {
 	r.Lock()
 	defer r.Unlock()
 
-	all := make([]types.Nameserver, 0, len(r.list))
+	all := make([]types.Nameserver, len(r.list))
 	_ = copy(all, r.list)
 	return all
 }
 
 func (r *authoritative) Close() {
-	close(r.done)
-
 	for _, ns := range r.All() {
 		ns.Close()
 	}
+	close(r.done)
 
 	r.list = nil
 	r.lookup = nil

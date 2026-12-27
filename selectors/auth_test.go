@@ -4,6 +4,79 @@
 
 package selectors
 
+import (
+	"testing"
+	"time"
+
+	"github.com/miekg/dns"
+	"github.com/owasp-amass/resolve/servers"
+	"github.com/owasp-amass/resolve/types"
+	"github.com/owasp-amass/resolve/utils"
+)
+
+// expiringServer is a stub nameserver with a working exchange manager, so a
+// test can watch the selector expire its unanswered queries.
+type expiringServer struct {
+	*stubServer
+	xchgs types.XchgManager
+}
+
+func (s *expiringServer) XchgManager() types.XchgManager { return s.xchgs }
+
+func TestAuthoritativeAllReturnsTheNameservers(t *testing.T) {
+	auth := NewAuthoritative(time.Hour, func(addr string) types.Nameserver {
+		return newStubServer("192.0.2.1")
+	})
+	defer auth.Close()
+
+	if l := len(auth.All()); l != len(rootIPs) {
+		t.Errorf("All returned %d of the %d nameservers", l, len(rootIPs))
+	}
+}
+
+func TestAuthoritativeCloseClosesTheNameservers(t *testing.T) {
+	var stubs []*stubServer
+	auth := NewAuthoritative(time.Hour, func(addr string) types.Nameserver {
+		s := newStubServer("192.0.2.1")
+		stubs = append(stubs, s)
+		return s
+	})
+
+	auth.Close()
+	for i, s := range stubs {
+		if !s.closed {
+			t.Errorf("closing the selector left nameserver %d open", i)
+		}
+	}
+}
+
+func TestAuthoritativeExpiresUnansweredQueries(t *testing.T) {
+	stub := &expiringServer{
+		stubServer: newStubServer("192.0.2.53"),
+		xchgs:      servers.NewXchgMgr(),
+	}
+	auth := NewAuthoritative(25*time.Millisecond, func(addr string) types.Nameserver {
+		return stub
+	})
+	defer auth.Close()
+
+	ch := make(chan *dns.Msg, 1)
+	req := types.NewRequest(utils.QueryMsg("ns.example", dns.TypeA), ch)
+	req.SetSentAt(time.Now().Add(-time.Hour))
+	if err := stub.xchgs.Add(req); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	select {
+	case resp := <-ch:
+		if resp.Rcode != types.RcodeNoResponse {
+			t.Errorf("the expired query got rcode %d instead of no response", resp.Rcode)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the unanswered query was never expired")
+	}
+}
+
 /*
 func TestAuthGetResolver(t *testing.T) {
 	r := NewResolvers()
