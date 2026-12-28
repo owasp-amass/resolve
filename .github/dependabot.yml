@@ -1,0 +1,20 @@
+# Proposals of newer releases of what resolve is built from and built by.
+# Every proposal is made against develop, where the work is done, once a
+# week. GitHub reads this file from the default branch.
+version: 2
+updates:
+  # Go modules: a proposed update is built and tested by the workflows.
+  - package-ecosystem: gomod
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  # The actions the workflows use, each named by its commit with the release
+  # beside it: a proposal changes both.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

@@ -1,0 +1,38 @@
+name: vulnerabilities
+
+# Known vulnerabilities in the Go release and the modules resolve is built from,
+# as the Go vulnerability database records them. govulncheck reports only
+# those in code resolve calls, and fails the run when it finds one. It runs on
+# every push and pull request, and once a week on the default branch, since
+# a vulnerability can be published when nothing here has changed.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "37 7 * * 1"
+  workflow_dispatch:
+
+# The token every job gets reads the repository and does nothing else.
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: setup Go
+        # the Go release Amass is built with: a scan reports that release's
+        # own vulnerabilities too
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - name: scan the module
+        # a named release of the scanner, not the newest: raise it by hand
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
