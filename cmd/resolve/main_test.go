@@ -176,6 +176,8 @@ func TestSetupFiles(t *testing.T) {
 	// Remove the files and test for errors
 	for i, f := range []*os.File{logfile, output, input} {
 		name := f.Name()
+		// Windows does not remove a file that is still open
+		_ = f.Close()
 		_ = os.Remove(name)
 
 		p := new(params)
