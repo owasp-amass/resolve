@@ -287,7 +287,8 @@ func (r *authoritative) getNameServers(fqdn string, ns types.Nameserver) []strin
 }
 
 func (r *authoritative) timeouts() {
-	t := time.NewTimer(r.timeout)
+	every := utils.ExpiryInterval(r.timeout)
+	t := time.NewTimer(every)
 	defer t.Stop()
 
 	for {
@@ -298,15 +299,10 @@ func (r *authoritative) timeouts() {
 		}
 
 		for _, ns := range r.All() {
-			for _, req := range ns.XchgManager().RemoveExpired(r.timeout) {
-				go func(req types.Request) {
-					req.NoResponse()
-					req.Release()
-				}(req)
-			}
+			utils.ExpireRequests(ns, r.timeout)
 		}
 
-		t.Reset(r.timeout)
+		t.Reset(every)
 	}
 }
 

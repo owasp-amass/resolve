@@ -118,7 +118,8 @@ func (r *roundRobin) Close() {
 }
 
 func (r *roundRobin) timeouts() {
-	t := time.NewTimer(r.timeout)
+	every := utils.ExpiryInterval(r.timeout)
+	t := time.NewTimer(every)
 	defer t.Stop()
 
 	for {
@@ -132,6 +133,6 @@ func (r *roundRobin) timeouts() {
 			utils.ExpireRequests(ns, r.timeout)
 		}
 
-		t.Reset(r.timeout)
+		t.Reset(every)
 	}
 }

@@ -161,3 +161,45 @@ func TestRegistryExpiry(t *testing.T) {
 		t.Errorf("the query waited %v and was not expired by the registry", time.Since(start))
 	}
 }
+
+// A query that goes unanswered is given up on soon after its timeout, and
+// not as late as twice it, as when the registry looked for such queries only
+// once a timeout.
+func TestRegistryExpiresSoonAfterTheTimeout(t *testing.T) {
+	dns.HandleFunc("late.org.", func(dns.ResponseWriter, *dns.Msg) {})
+	defer dns.HandleRemove("late.org.")
+
+	s, addrstr, _, err := RunLocalUDPServer("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("unable to run test server: %v", err)
+	}
+	defer func() { _ = s.Shutdown() }()
+
+	const timeout = time.Second
+	r := NewRegistry(timeout, 0)
+	defer r.Close()
+
+	ns, _ := r.Get(addrstr)
+	sel := selectors.NewSharedRoundRobin(ns)
+	conns := conn.New(1, sel)
+	p := pool.New(0, sel, conns, nil)
+	defer p.Stop()
+	defer sel.Close()
+	defer conns.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// several queries, sent at different moments between two looks
+	for i := range 3 {
+		time.Sleep(time.Duration(i) * 130 * time.Millisecond)
+		start := time.Now()
+		if _, err := p.Exchange(ctx, utils.QueryMsg("late.org", dns.TypeA)); err == nil {
+			t.Fatal("an unanswered query succeeded")
+		}
+		// a quarter more than the timeout, and as much again for a slow machine
+		if took := time.Since(start); took < timeout || took > timeout+timeout/2 {
+			t.Errorf("the query was given up on after %v, want between %v and %v", took, timeout, timeout+timeout/2)
+		}
+	}
+}

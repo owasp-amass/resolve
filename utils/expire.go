@@ -20,3 +20,12 @@ func ExpireRequests(ns types.Nameserver, timeout time.Duration) {
 		}(req)
 	}
 }
+
+// ExpiryInterval is how often to look for queries that have waited longer
+// than timeout: four times in a timeout, and never more often than once a
+// millisecond. A query is then given up on within a quarter more than its
+// timeout. Looking once a timeout, a query that had just missed one look
+// waited for the next, which is twice its timeout.
+func ExpiryInterval(timeout time.Duration) time.Duration {
+	return max(timeout/4, time.Millisecond)
+}

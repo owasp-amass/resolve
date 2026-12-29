@@ -29,8 +29,8 @@ type Registry struct {
 }
 
 // NewRegistry returns a registry whose nameservers give up on a query after
-// timeout and take at most qps queries per second each (no cap when qps is
-// zero or less).
+// timeout, or up to a quarter more (utils.ExpiryInterval), and take at most
+// qps queries per second each (no cap when qps is zero or less).
 func NewRegistry(timeout time.Duration, qps int) *Registry {
 	r := &Registry{
 		done:    make(chan struct{}),
@@ -113,7 +113,7 @@ func (r *Registry) Close() {
 }
 
 func (r *Registry) expire() {
-	t := time.NewTicker(r.timeout)
+	t := time.NewTicker(utils.ExpiryInterval(r.timeout))
 	defer t.Stop()
 
 	for {
