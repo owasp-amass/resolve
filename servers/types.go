@@ -17,6 +17,7 @@ type nameserver struct {
 	addr  *net.UDPAddr
 	xchgs *xchgMgr
 	rate  *rateTrack
+	echo  spelling
 }
 
 type rrLimiter struct {
@@ -38,4 +39,7 @@ type rateTrack struct {
 type xchgMgr struct {
 	sync.Mutex
 	xchgs map[string]types.Request
+	// sent is the spelling a request's name was sent in (utils.MixCase),
+	// by the request's key, when it was not sent as it was asked.
+	sent map[string]string
 }

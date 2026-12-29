@@ -105,6 +105,24 @@ defer conns.Close()
 defer p.Stop()
 ```
 
+### Answers that are not the nameserver's
+
+A UDP answer is given to a request only when it answers it: it comes from the nameserver's
+address and port, and has the request's ID, name, type and class. A message that does not is
+dropped, and the request goes on waiting for the one that does.
+
+The name of every question is also sent in a mix of small letters and capitals chosen at random
+for that question (`utils.MixCase`, known as DNS 0x20). A nameserver answers with the name as it
+was asked, so a forged answer has to guess the spelling as well: one more bit for every letter of
+the name. Once a nameserver has answered in the spelling it was sent, an answer of its in any
+other spelling is dropped. The answers of a nameserver that never uses the sent spelling are taken
+as before, and one that stops using it is taken at its word again after eight such answers in a
+row, so neither looks as if it were down.
+
+None of this shows to whoever asked. The answer is given with the name as it was asked, in the
+question and in the records that repeat it (`utils.RestoreCase`). A truncated answer is asked
+for again over TCP, with the name as it was asked.
+
 ## Licensing [![License](https://img.shields.io/github/license/owasp-amass/resolve)](https://www.apache.org/licenses/LICENSE-2.0)
 
 This program is free software: you can redistribute it and/or modify it under the terms of the [Apache license](LICENSE).

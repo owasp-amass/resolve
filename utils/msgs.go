@@ -5,6 +5,7 @@
 package utils
 
 import (
+	"crypto/rand"
 	"net"
 	"strings"
 
@@ -94,4 +95,97 @@ func Answers(query, resp *dns.Msg) bool {
 	asked, answered := query.Question[0], resp.Question[0]
 	return asked.Qtype == answered.Qtype && asked.Qclass == answered.Qclass &&
 		strings.EqualFold(RemoveLastDot(asked.Name), RemoveLastDot(answered.Name))
+}
+
+// MixCase returns name with each of its letters in a case chosen at random
+// (DNS 0x20). A nameserver answers with the name as it was asked, so a
+// forged answer must also guess the spelling: one more bit for every letter
+// of the name, beside the message ID and the port. The randomness is the
+// system's, not a generator an observer could follow.
+func MixCase(name string) string {
+	b := []byte(name)
+	bits := make([]byte, len(b)/8+1)
+	if _, err := rand.Read(bits); err != nil {
+		return name
+	}
+	for i, c := range b {
+		if lower := c | 0x20; lower >= 'a' && lower <= 'z' {
+			if bits[i/8]>>(i%8)&1 == 1 {
+				b[i] = lower &^ 0x20
+			} else {
+				b[i] = lower
+			}
+		}
+	}
+	return string(b)
+}
+
+// RestoreCase undoes MixCase in an answer: resp answers a question that
+// was asked as asked and sent as sent, and its names are written as they
+// would have come had the question gone out as it was asked.
+//
+// The question is given back as asked. In the records, a name that ends
+// with the sent name, or with an end of it, letter for letter, has that end
+// written as it was asked: a nameserver writes such a name by pointing at
+// the question it was sent, so the mixed spelling is the question's and not
+// the nameserver's. Every other name is left in the nameserver's spelling,
+// as it always was.
+func RestoreCase(resp *dns.Msg, sent, asked string) {
+	if resp == nil || len(resp.Question) == 0 || len(sent) != len(asked) {
+		return
+	}
+	resp.Question[0].Name = asked
+	if sent == asked {
+		return
+	}
+	// every end of the sent name, and the same end as it was asked
+	ends := map[string]string{}
+	for off, end := 0, false; !end; off, end = dns.NextLabel(sent, off) {
+		ends[sent[off:]] = asked[off:]
+	}
+	restore := func(name *string) {
+		n := *name
+		for off, end := 0, false; !end; off, end = dns.NextLabel(n, off) {
+			if as, ok := ends[n[off:]]; ok {
+				*name = n[:off] + as
+				return
+			}
+		}
+	}
+
+	for _, section := range [][]dns.RR{resp.Answer, resp.Ns, resp.Extra} {
+		for _, rr := range section {
+			if rr == nil {
+				continue
+			}
+			restore(&rr.Header().Name)
+			switch v := rr.(type) {
+			case *dns.CNAME:
+				restore(&v.Target)
+			case *dns.DNAME:
+				restore(&v.Target)
+			case *dns.NS:
+				restore(&v.Ns)
+			case *dns.PTR:
+				restore(&v.Ptr)
+			case *dns.MX:
+				restore(&v.Mx)
+			case *dns.SRV:
+				restore(&v.Target)
+			case *dns.SOA:
+				restore(&v.Ns)
+				restore(&v.Mbox)
+			case *dns.NSEC:
+				restore(&v.NextDomain)
+			case *dns.RRSIG:
+				restore(&v.SignerName)
+			}
+		}
+	}
+}
+
+// MixedCase reports whether name has a small letter and a capital one: a
+// spelling no nameserver arrives at by writing names its own way.
+func MixedCase(name string) bool {
+	return name != strings.ToLower(name) && name != strings.ToUpper(name)
 }

@@ -83,7 +83,8 @@ func wildcardHandler(w dns.ResponseWriter, req *dns.Msg) {
 	m.SetReply(req)
 
 	var addr string
-	if name := req.Question[0].Name; name == "www.domain.com." {
+	// a nameserver finds a name whatever the case it is asked in
+	if name := strings.ToLower(req.Question[0].Name); name == "www.domain.com." {
 		addr = "192.168.1.14"
 	} else if name == "ns.wildcard.domain.com." {
 		addr = "192.168.1.2"

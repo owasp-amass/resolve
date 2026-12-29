@@ -7,6 +7,7 @@ package servers
 import (
 	"context"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,11 +194,12 @@ func walkHandler(w dns.ResponseWriter, req *dns.Msg) {
 	name := "walk.com."
 	next := nsecLinkedList[0]
 
-	if req.Question[0].Name != name {
+	// a nameserver finds a name whatever the case it is asked in
+	if asked := strings.ToLower(req.Question[0].Name); asked != name {
 		l := len(nsecLinkedList) - 1
 		for i := 0; i < l; i++ {
 
-			if req.Question[0].Name == nsecLinkedList[i] {
+			if asked == nsecLinkedList[i] {
 				name = nsecLinkedList[i]
 				next = nsecLinkedList[i+1]
 				break

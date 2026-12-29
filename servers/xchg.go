@@ -16,7 +16,7 @@ import (
 )
 
 func NewXchgMgr() *xchgMgr {
-	return &xchgMgr{xchgs: make(map[string]types.Request)}
+	return &xchgMgr{xchgs: make(map[string]types.Request), sent: make(map[string]string)}
 }
 
 func xchgKey(id uint16, name string) string {
@@ -33,6 +33,21 @@ func (r *xchgMgr) Add(req types.Request) error {
 		return fmt.Errorf("key %s is already in use", key)
 	}
 	r.xchgs[key] = req
+	return nil
+}
+
+// AddSent is Add for a request whose name was sent in the spelling sent
+// (utils.MixCase), which its answer is expected to come back in.
+func (r *xchgMgr) AddSent(req types.Request, sent string) error {
+	if err := r.Add(req); err != nil {
+		return err
+	}
+
+	r.Lock()
+	defer r.Unlock()
+
+	msg := req.Message()
+	r.sent[xchgKey(msg.Id, msg.Question[0].Name)] = sent
 	return nil
 }
 
@@ -62,11 +77,18 @@ func (r *xchgMgr) Remove(id uint16, name string) (types.Request, bool) {
 }
 
 // RemoveAnswered removes and returns the request resp answers
-// (utils.Answers). A request that only shares resp's ID and name stays: a
-// message that does not answer it must not use it up.
-func (r *xchgMgr) RemoveAnswered(resp *dns.Msg) (types.Request, bool) {
+// (utils.Answers), with the spelling its name was sent in. A request that
+// only shares resp's ID and name stays: a message that does not answer it
+// must not use it up.
+//
+// takes is asked whether the answer is taken, given whether its name is
+// spelled as the request's was sent (exact) and whether that spelling was
+// one a nameserver does not arrive at by itself (mixed): a nameserver that
+// answers in the sent spelling is held to it. With no takes every answer
+// is taken.
+func (r *xchgMgr) RemoveAnswered(resp *dns.Msg, takes func(exact, mixed bool) bool) (types.Request, string, bool) {
 	if resp == nil || len(resp.Question) == 0 {
-		return nil, false
+		return nil, "", false
 	}
 
 	r.Lock()
@@ -75,12 +97,18 @@ func (r *xchgMgr) RemoveAnswered(resp *dns.Msg) (types.Request, bool) {
 	key := xchgKey(resp.Id, resp.Question[0].Name)
 	req, found := r.xchgs[key]
 	if !found || req == nil || !utils.Answers(req.Message(), resp) {
-		return nil, false
+		return nil, "", false
+	}
+	sent, kept := r.sent[key]
+	if !kept {
+		sent = req.Message().Question[0].Name
+	} else if takes != nil && !takes(resp.Question[0].Name == sent, utils.MixedCase(sent)) {
+		return nil, "", false
 	}
 	if reqs := r.Delete([]string{key}); len(reqs) > 0 {
-		return reqs[0], true
+		return reqs[0], sent, true
 	}
-	return nil, false
+	return nil, "", false
 }
 
 func (r *xchgMgr) RemoveExpired(timeout time.Duration) []types.Request {
@@ -115,6 +143,7 @@ func (r *xchgMgr) Delete(keys []string) []types.Request {
 			removed = append(removed, req)
 			r.xchgs[k] = nil
 			delete(r.xchgs, k)
+			delete(r.sent, k)
 		}
 	}
 	return removed
