@@ -87,10 +87,12 @@ func (ns *nameserver) SendRequest(ctx context.Context, req types.Request, conns 
 	return nil
 }
 
+// RequestResponse gives a message that came from the nameserver to the
+// request it answers. A message that answers none of the requests waiting
+// (it is no response, or asks another type or class than the request with
+// its ID and name) is dropped, and the request goes on waiting.
 func (ns *nameserver) RequestResponse(resp *dns.Msg, at time.Time) {
-	name := resp.Question[0].Name
-
-	req, found := ns.xchgs.Remove(resp.Id, name)
+	req, found := ns.xchgs.RemoveAnswered(resp)
 	if !found {
 		return
 	}

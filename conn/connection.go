@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/miekg/dns"
@@ -140,10 +141,19 @@ func (c *connection) handleSingleMessage(pc net.PacketConn) {
 	}
 }
 
+// processResponse gives a message to the nameserver it came from: the one
+// at its source address, when it also came from the port the queries are
+// sent to (RFC 5452, section 9.1). A message from another port of a
+// nameserver's address did not come from the nameserver.
 func (c *connection) processResponse(msg *dns.Msg, addr net.Addr, at time.Time) {
-	a, _, _ := net.SplitHostPort(addr.String())
+	a, port, _ := net.SplitHostPort(addr.String())
 
-	if serv, err := c.lookup(a); err == nil {
-		serv.RequestResponse(msg, at)
+	serv, err := c.lookup(a)
+	if err != nil || serv == nil {
+		return
 	}
+	if to := serv.Address(); to == nil || strconv.Itoa(to.Port) != port {
+		return
+	}
+	serv.RequestResponse(msg, at)
 }

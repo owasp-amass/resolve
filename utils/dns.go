@@ -21,7 +21,9 @@ func TCPExchange(req types.Request, timeout time.Duration) {
 	// A response carrying no question cannot be matched to its request, and
 	// callers index resp.Question[0]. The UDP path already drops these in
 	// conn.readMessages; do the same for the TCP retry.
-	if resp, _, err := client.Exchange(msg, req.Server().Address().String()); err == nil && resp != nil && len(resp.Question) > 0 {
+	// The same holds for a response that does not answer the request
+	// (Answers): it is not given to whoever asked.
+	if resp, _, err := client.Exchange(msg, req.Server().Address().String()); err == nil && Answers(msg, resp) && len(resp.Question) > 0 {
 		go func() {
 			req.SendResponse(resp)
 			req.Release()

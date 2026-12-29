@@ -26,3 +26,41 @@ func TestAnswersByType(t *testing.T) {
 		return
 	}
 }
+
+// A message answers a query only as a response with its ID that asks what
+// it asked.
+func TestAnswers(t *testing.T) {
+	query := QueryMsg("www.example.com", dns.TypeA)
+	answer := func(change func(*dns.Msg)) *dns.Msg {
+		m := new(dns.Msg)
+		m.SetReply(query)
+		if change != nil {
+			change(m)
+		}
+		return m
+	}
+
+	for name, tc := range map[string]struct {
+		resp *dns.Msg
+		want bool
+	}{
+		"the answer":            {answer(nil), true},
+		"the name in capitals":  {answer(func(m *dns.Msg) { m.Question[0].Name = "WWW.Example.COM." }), true},
+		"the query come back":   {query.Copy(), false},
+		"another ID":            {answer(func(m *dns.Msg) { m.Id++ }), false},
+		"another type":          {answer(func(m *dns.Msg) { m.Question[0].Qtype = dns.TypeAAAA }), false},
+		"another class":         {answer(func(m *dns.Msg) { m.Question[0].Qclass = dns.ClassCHAOS }), false},
+		"another name":          {answer(func(m *dns.Msg) { m.Question[0].Name = "mail.example.com." }), false},
+		"no question":           {answer(func(m *dns.Msg) { m.Question = nil }), false},
+		"nothing":               {nil, false},
+		"a truncated answer":    {answer(func(m *dns.Msg) { m.Truncated = true }), true},
+		"an answer of an error": {answer(func(m *dns.Msg) { m.Rcode = dns.RcodeServerFailure }), true},
+	} {
+		if got := Answers(query, tc.resp); got != tc.want {
+			t.Errorf("%s: Answers = %t, want %t", name, got, tc.want)
+		}
+	}
+	if Answers(nil, answer(nil)) {
+		t.Error("a message answered no query")
+	}
+}

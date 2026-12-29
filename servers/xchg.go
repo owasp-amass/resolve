@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/owasp-amass/resolve/types"
 	"github.com/owasp-amass/resolve/utils"
 )
@@ -56,6 +57,28 @@ func (r *xchgMgr) Remove(id uint16, name string) (types.Request, bool) {
 		if reqs := r.Delete([]string{key}); len(reqs) > 0 {
 			return reqs[0], true
 		}
+	}
+	return nil, false
+}
+
+// RemoveAnswered removes and returns the request resp answers
+// (utils.Answers). A request that only shares resp's ID and name stays: a
+// message that does not answer it must not use it up.
+func (r *xchgMgr) RemoveAnswered(resp *dns.Msg) (types.Request, bool) {
+	if resp == nil || len(resp.Question) == 0 {
+		return nil, false
+	}
+
+	r.Lock()
+	defer r.Unlock()
+
+	key := xchgKey(resp.Id, resp.Question[0].Name)
+	req, found := r.xchgs[key]
+	if !found || req == nil || !utils.Answers(req.Message(), resp) {
+		return nil, false
+	}
+	if reqs := r.Delete([]string{key}); len(reqs) > 0 {
+		return reqs[0], true
 	}
 	return nil, false
 }

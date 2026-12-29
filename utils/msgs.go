@@ -6,6 +6,7 @@ package utils
 
 import (
 	"net"
+	"strings"
 
 	"github.com/miekg/dns"
 )
@@ -78,4 +79,19 @@ func AnswersByType(msg *dns.Msg, qtype uint16) []dns.RR {
 	}
 
 	return subset
+}
+
+// Answers reports whether resp is an answer to the query: a response, with
+// the query's ID, that asks what the query asked, by name, type and class
+// (RFC 5452, section 9.1). A message that only shares the ID and the name
+// is not one: it may be the query itself come back, an answer to another
+// question, or a forgery, and none of them is given to whoever asked.
+func Answers(query, resp *dns.Msg) bool {
+	if query == nil || resp == nil || !resp.Response || resp.Id != query.Id ||
+		len(query.Question) == 0 || len(resp.Question) == 0 {
+		return false
+	}
+	asked, answered := query.Question[0], resp.Question[0]
+	return asked.Qtype == answered.Qtype && asked.Qclass == answered.Qclass &&
+		strings.EqualFold(RemoveLastDot(asked.Name), RemoveLastDot(answered.Name))
 }
