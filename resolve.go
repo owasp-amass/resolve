@@ -16,6 +16,12 @@ import (
 	"github.com/owasp-amass/resolve/types"
 )
 
+// NewServerPool returns a pool that asks the nameservers at the addresses in
+// turn, and gives up on a question after timeout. Each address is an IP
+// address, with an optional port, and names one nameserver: two ports of one
+// IP address are not told apart. With no addresses the pool starts at the
+// root nameservers and asks the authoritative ones. Close the pool's Conns
+// and Selector once it is stopped.
 func NewServerPool(timeout time.Duration, logger *log.Logger, addrs ...string) *pool.Pool {
 	var sel types.Selector
 
