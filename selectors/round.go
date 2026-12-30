@@ -105,6 +105,8 @@ func (r *roundRobin) All() []types.Nameserver {
 	return r.list
 }
 
+// Close stops the selection. The nameservers stay listed, since an answer
+// that is on its way may still be looking its nameserver up.
 func (r *roundRobin) Close() {
 	if !r.shared {
 		for _, ns := range r.All() {
@@ -112,9 +114,6 @@ func (r *roundRobin) Close() {
 		}
 	}
 	close(r.done)
-
-	r.list = nil
-	r.lookup = nil
 }
 
 func (r *roundRobin) timeouts() {

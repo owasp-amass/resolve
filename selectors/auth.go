@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math/rand"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,23 +132,21 @@ func (r *authoritative) All() []types.Nameserver {
 	r.Lock()
 	defer r.Unlock()
 
-	all := make([]types.Nameserver, 0, len(r.list))
-	_ = copy(all, r.list)
-	return all
+	return slices.Clone(r.list)
 }
 
+// Close stops the selection and the expiry, and closes the nameservers. It
+// waits for a lookup of nameservers that is under way, so that those it
+// finds are closed too.
 func (r *authoritative) Close() {
 	close(r.done)
 
-	for _, ns := range r.All() {
+	r.Lock()
+	defer r.Unlock()
+
+	for _, ns := range r.list {
 		ns.Close()
 	}
-
-	r.list = nil
-	r.lookup = nil
-	r.fqdnToServers = nil
-	r.fqdnToNSs = nil
-	r.serverToNSs = nil
 }
 
 func (r *authoritative) populateAuthServers(fqdn string) {
@@ -182,16 +181,14 @@ func (r *authoritative) populateFromLabel(last, fqdn string, nsers []types.Names
 			defer close(results)
 
 			for _, server := range servs {
+				// read here and not in the goroutine: the map is written
+				// below while the others are still looking names up
+				if known, found := r.serverToNSs[server]; found {
+					results <- &servres{server: server, ns: known}
+					continue
+				}
 				go func(n string, ns types.Nameserver) {
-					result := &servres{server: n, ns: nil}
-
-					if fres, found := r.serverToNSs[n]; found {
-						result.ns = fres
-					} else if nres := r.serverNameToResolverObj(n, ns); nres != nil {
-						result.ns = nres
-					}
-
-					results <- result
+					results <- &servres{server: n, ns: r.serverNameToResolverObj(n, ns)}
 				}(server, ns)
 			}
 
@@ -201,12 +198,18 @@ func (r *authoritative) populateFromLabel(last, fqdn string, nsers []types.Names
 					continue
 				}
 
-				servset = append(servset, result.ns)
+				// one nameserver for each address: answers are given to the
+				// one Lookup knows, whatever name it was found by
 				addrstr := result.ns.Address().IP.String()
-				if _, found := r.lookup[addrstr]; !found {
-					r.list = append(r.list, result.ns)
-					r.lookup[addrstr] = result.ns
-					r.serverToNSs[result.server] = result.ns
+				serv, found := r.lookup[addrstr]
+				if !found {
+					serv = result.ns
+					r.list = append(r.list, serv)
+					r.lookup[addrstr] = serv
+				}
+				r.serverToNSs[result.server] = serv
+				if !slices.Contains(servset, serv) {
+					servset = append(servset, serv)
 				}
 			}
 

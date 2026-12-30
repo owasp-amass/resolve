@@ -26,14 +26,16 @@ func (r *single) Get(fqdn string) (types.Nameserver, error)    { return r.server
 func (r *single) Lookup(addr string) (types.Nameserver, error) { return r.server, nil }
 func (r *single) All() []types.Nameserver                      { return []types.Nameserver{r.server} }
 
+// Close stops the expiry and closes the nameserver, which stays set: a query
+// or an answer that is on its way may still use it.
 func (r *single) Close() {
 	close(r.done)
 	r.server.Close()
-	r.server = nil
 }
 
 func (r *single) timeouts() {
-	t := time.NewTimer(r.timeout)
+	every := utils.ExpiryInterval(r.timeout)
+	t := time.NewTimer(every)
 	defer t.Stop()
 
 	for {
@@ -45,6 +47,6 @@ func (r *single) timeouts() {
 
 		utils.ExpireRequests(r.server, r.timeout)
 
-		t.Reset(r.timeout)
+		t.Reset(every)
 	}
 }
